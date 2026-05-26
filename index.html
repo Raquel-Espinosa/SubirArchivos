@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Subidor de Archivos a Drive</title>
+    <!-- Usamos Tailwind CSS para darle un estilo moderno rápidamente -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-8">
+        
+        <!-- Icono y Título -->
+        <div class="text-center mb-8">
+            <svg class="mx-auto h-12 w-12 text-blue-500 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+            </svg>
+            <h2 class="text-2xl font-bold text-gray-800">Mi Almacenamiento</h2>
+            <p class="text-sm text-gray-500 mt-1">Sube archivos directamente a tu carpeta compartida</p>
+        </div>
+
+        <!-- Alerta de configuración -->
+        <div id="configAlert" class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4 mb-6 text-sm rounded" style="display: none;">
+            <strong>Atención:</strong> Debes editar el archivo HTML y colocar la URL de tu Google Apps Script en la variable <code>APPS_SCRIPT_URL</code>.
+        </div>
+
+        <!-- Crear Carpeta -->
+        <div class="bg-gray-50 p-4 rounded-xl mb-6 border border-gray-200">
+            <h3 class="text-sm font-semibold text-gray-700 mb-3">📁 Crear Nueva Carpeta</h3>
+            <div class="flex gap-2">
+                <input type="text" id="folderName" placeholder="Nombre de la carpeta" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                <button onclick="createFolder()" id="btnCreateFolder" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center">
+                    Crear
+                </button>
+            </div>
+            <p id="folderMsg" class="text-xs mt-2 hidden"></p>
+        </div>
+
+        <!-- Subir Archivo -->
+        <div class="bg-gray-50 p-4 rounded-xl border border-gray-200">
+            <h3 class="text-sm font-semibold text-gray-700 mb-3">☁️ Subir Documento, Foto o Video</h3>
+            
+            <div class="mb-4">
+                <label class="block text-xs text-gray-500 mb-1">Selecciona el destino:</label>
+                <select id="folderSelect" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm bg-white">
+                    <option value="1cWB9SBLFpAVSf7Ro941WoM8AMr_RH1qa">Cargando carpetas...</option>
+                </select>
+            </div>
+
+            <div class="mb-4">
+                <input type="file" id="fileInput" multiple class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
+                <p class="text-xs text-gray-400 mt-2">* Puedes seleccionar varios archivos. Límite de 25MB por archivo.</p>
+            </div>
+
+            <!-- Contenedor de Progreso -->
+            <div id="progressContainer" class="hidden mb-4 p-3 bg-white border border-gray-200 rounded-lg shadow-inner">
+                <div class="flex justify-between text-xs text-gray-600 mb-1 font-medium">
+                    <span id="progressText">Preparando subida...</span>
+                    <span id="progressPercent">0%</span>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
+                    <div id="progressBar" class="bg-blue-500 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <button onclick="uploadFile()" id="btnUpload" class="w-full bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg font-semibold transition-colors flex justify-center items-center gap-2">
+                Subir Archivo(s)
+            </button>
+            <p id="uploadMsg" class="text-sm mt-3 text-center hidden"></p>
+        </div>
+
+    </div>
+
+    <script>
+        // =========================================================================
+        // URL de tu Google Apps Script
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxaGeF4i35FFRcM1fZCItRodPrD1G-B7iTA-oMBjOyvf_vXX68i-adaMytlvaR7MToD-A/exec"; 
+        // =========================================================================
+        const MAX_FILE_SIZE_MB = 25; // Límite de tamaño por archivo
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const configAlert = document.getElementById('configAlert');
+            if (APPS_SCRIPT_URL.includes("AQUI_PONES_LA_URL")) {
+                if (configAlert) configAlert.style.display = 'block';
+            } else {
+                if (configAlert) configAlert.style.display = 'none';
+                loadFolders();
+            }
+        });
+
+        // 1. Cargar la lista de carpetas
+        async function loadFolders() {
+            const select = document.getElementById('folderSelect');
+            if (!select) return; 
+
+            try {
+                const response = await fetch(`${APPS_SCRIPT_URL}?action=getFolders`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    select.innerHTML = '';
+                    data.folders.forEach(f => {
+                        let opt = document.createElement('option');
+                        opt.value = f.id;
+                        opt.textContent = f.name;
+                        select.appendChild(opt);
+                    });
+                } else {
+                    select.innerHTML = `<option value="">Error cargando carpetas</option>`;
+                }
+            } catch (error) {
+                console.error(error);
+                if (select) select.innerHTML = `<option value="">Error de conexión</option>`;
+            }
+        }
+
+        // 2. Crear una carpeta nueva
+        async function createFolder() {
+            const folderNameInput = document.getElementById('folderName');
+            const btn = document.getElementById('btnCreateFolder');
+            const msg = document.getElementById('folderMsg');
+            
+            if (!folderNameInput || !btn || !msg) return;
+
+            const folderName = folderNameInput.value.trim();
+
+            if (!folderName) {
+                showMessage(msg, 'Escribe un nombre de carpeta.', 'text-red-600');
+                return;
+            }
+
+            // UI Loading
+            btn.innerHTML = '<div class="loader w-4 h-4 border-2 border-t-white"></div>';
+            btn.disabled = true;
+            msg.classList.add('hidden');
+
+            const payload = {
+                action: 'createFolder',
+                folderName: folderName,
+                parentId: '1cWB9SBLFpAVSf7Ro941WoM8AMr_RH1qa'
+            };
+
+            try {
+                const response = await fetch(APPS_SCRIPT_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    showMessage(msg, `✔️ Carpeta "${result.name}" creada.`, 'text-green-600');
+                    folderNameInput.value = '';
+                    loadFolders(); // Actualizar el dropdown
+                } else {
+                    showMessage(msg, `Error: ${result.error}`, 'text-red-600');
+                }
+            } catch (error) {
+                showMessage(msg, 'Error de conexión.', 'text-red-600');
+            } finally {
+                btn.innerHTML = 'Crear';
+                btn.disabled = false;
+            }
+        }
+
+        // 3. Subir archivo
+        async function uploadFile() {
+            const fileInput = document.getElementById('fileInput');
+            const folderSelect = document.getElementById('folderSelect');
+            const btn = document.getElementById('btnUpload');
+            const msg = document.getElementById('uploadMsg');
+            const progressContainer = document.getElementById('progressContainer');
+            const progressBar = document.getElementById('progressBar');
+            const progressText = document.getElementById('progressText');
+            const progressPercent = document.getElementById('progressPercent');
+
+            // Comprobaciones de seguridad por si faltan elementos
+            if (!fileInput || !folderSelect || !btn || !msg || !progressContainer || !progressBar || !progressText || !progressPercent) {
+                console.error("Faltan elementos del DOM necesarios.");
+                alert("Ha ocurrido un error en la página. Por favor, recárgala.");
+                return;
+            }
+
+            if (fileInput.files.length === 0) {
+                showMessage(msg, 'Por favor, selecciona al menos un archivo.', 'text-red-600');
+                return;
+            }
+
+            const folderId = folderSelect.value;
+            const files = fileInput.files;
+            const totalFiles = files.length;
+            let successCount = 0;
+            let failCount = 0;
+            let skippedCount = 0;
+
+            // Preparar UI para la subida
+            btn.innerHTML = '<div class="loader w-5 h-5 border-2 border-t-white"></div> Subiendo...';
+            btn.disabled = true;
+            btn.classList.replace('bg-green-600', 'bg-gray-400');
+            msg.classList.add('hidden');
+            progressContainer.classList.remove('hidden');
+            progressBar.style.width = '0%';
+            progressPercent.textContent = '0%';
+
+            // Procesar cada archivo secuencialmente
+            for (let i = 0; i < totalFiles; i++) {
+                const file = files[i];
+                
+                // Actualizar textos de progreso
+                progressText.textContent = `Procesando: ${file.name} (${i + 1} de ${totalFiles})`;
+                let currentPercent = Math.round((i / totalFiles) * 100);
+                progressBar.style.width = `${currentPercent}%`;
+                progressPercent.textContent = `${currentPercent}%`;
+
+                // Comprobación de tamaño de archivo (Evita que el navegador se congele con archivos gigantes)
+                if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+                    console.warn(`El archivo ${file.name} es demasiado grande (${(file.size / (1024*1024)).toFixed(2)}MB). Se omitirá.`);
+                    skippedCount++;
+                    // Actualizar progreso aunque se omita
+                    let nextPercent = Math.round(((i + 1) / totalFiles) * 100);
+                    progressBar.style.width = `${nextPercent}%`;
+                    progressPercent.textContent = `${nextPercent}%`;
+                    continue;
+                }
+
+                try {
+                    progressText.textContent = `Subiendo: ${file.name} (${i + 1} de ${totalFiles})`;
+                    const result = await uploadSingleFile(file, folderId);
+                    if (result.success) {
+                        successCount++;
+                    } else {
+                        console.error(`Error en ${file.name}:`, result.error);
+                        failCount++;
+                    }
+                } catch (error) {
+                    console.error(`Fallo en ${file.name}:`, error);
+                    failCount++;
+                }
+                
+                // Progreso completado para el archivo actual
+                let nextPercent = Math.round(((i + 1) / totalFiles) * 100);
+                progressBar.style.width = `${nextPercent}%`;
+                progressPercent.textContent = `${nextPercent}%`;
+            }
+
+            // Finalizar proceso y restaurar botones
+            btn.innerHTML = 'Subir Archivo(s)';
+            btn.disabled = false;
+            btn.classList.replace('bg-gray-400', 'bg-green-600');
+            progressText.textContent = '¡Proceso completado!';
+            
+            setTimeout(() => {
+                progressContainer.classList.add('hidden');
+            }, 3000);
+
+            fileInput.value = ''; // Limpiar el campo de archivos
+
+            // Construir el mensaje final
+            let finalMessage = "";
+            let messageColor = "text-green-600";
+
+            if (successCount > 0) {
+                finalMessage += `🎉 ${successCount} archivo(s) subido(s). `;
+            }
+            if (failCount > 0) {
+                finalMessage += `❌ ${failCount} fallaron. `;
+                messageColor = "text-yellow-600";
+            }
+            if (skippedCount > 0) {
+                finalMessage += `⚠️ ${skippedCount} omitido(s) por tamaño (>25MB).`;
+                messageColor = "text-yellow-600";
+            }
+            
+            if (successCount === 0 && (failCount > 0 || skippedCount > 0)) {
+                 messageColor = "text-red-600";
+                 if (finalMessage === "") finalMessage = "❌ No se pudo subir ningún archivo.";
+            }
+
+            showMessage(msg, finalMessage, messageColor);
+        }
+
+        // Helper para subir un solo archivo y convertirlo en Promesa
+        function uploadSingleFile(file, folderId) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = async function(e) {
+                    const base64Data = e.target.result;
+                    const payload = {
+                        action: 'uploadFile',
+                        base64Data: base64Data,
+                        fileName: file.name,
+                        mimeType: file.type,
+                        folderId: folderId
+                    };
+
+                    try {
+                        const response = await fetch(APPS_SCRIPT_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify(payload)
+                        });
+                        const result = await response.json();
+                        resolve(result);
+                    } catch (error) {
+                        reject(error);
+                    }
+                };
+                reader.onerror = (error) => reject(error);
+                // Este es el punto crítico donde un archivo muy grande puede congelar el navegador
+                reader.readAsDataURL(file); 
+            });
+        }
+
+        function showMessage(element, text, colorClass) {
+            element.textContent = text;
+            element.className = `text-sm mt-3 text-center ${colorClass} block`;
+        }
+    </script>
+</body>
+</html>
